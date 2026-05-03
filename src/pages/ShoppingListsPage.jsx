@@ -1,48 +1,43 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ShoppingListCard from "../components/ShoppingListCard";
 import ShoppingListFormModal from "../components/ShoppingListFormModal";
+import {
+  createShoppingList,
+  deleteShoppingList,
+  getShoppingLists,
+  updateShoppingList,
+} from "../api/shoppingListsApi";
 
 const currentUserId = "u1";
 
-const initialShoppingLists = [
-  {
-    id: "1",
-    name: "Shopping",
-    ownerId: "u1",
-    members: ["u1", "u2", "u3"],
-    archived: false,
-  },
-  {
-    id: "2",
-    name: "Party",
-    ownerId: "u2",
-    members: ["u1", "u2"],
-    archived: false,
-  },
-  {
-    id: "3",
-    name: "Weekend shop",
-    ownerId: "u1",
-    members: ["u1", "u3", "u4", "u5"],
-    archived: false,
-  },
-  {
-    id: "4",
-    name: "Christmas party",
-    ownerId: "u1",
-    members: ["u1", "u2", "u3", "u4", "u5"],
-    archived: true,
-  },
-];
 
 export default function ShoppingListsPage() {
-  const [shoppingLists, setShoppingLists] = useState(initialShoppingLists);
+  const [shoppingLists, setShoppingLists] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [modalMode, setModalMode] = useState(null);
   const [selectedList, setSelectedList] = useState(null);
 
   const navigate = useNavigate();
+  useEffect(() => {
+  async function loadShoppingLists() {
+    try {
+      setIsLoading(true);
+      setError("");
+
+      const data = await getShoppingLists();
+      setShoppingLists(data);
+    } catch (error) {
+      setError("Failed to load shopping lists.");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  loadShoppingLists();
+}, []);
 
   const visibleLists = shoppingLists.filter((list) => {
     const userHasAccess =
@@ -53,55 +48,85 @@ export default function ShoppingListsPage() {
     return userHasAccess && archiveMatches;
   });
 
-  function handleCreateList(name) {
-    const newList = {
-      id: crypto.randomUUID(),
+  async function handleCreateList(name) {
+  try {
+    setError("");
+
+    const createdList = await createShoppingList({
       name,
       ownerId: currentUserId,
       members: [currentUserId],
-      archived: false,
-    };
+    });
 
-    setShoppingLists((currentLists) => [...currentLists, newList]);
+    setShoppingLists((currentLists) => [...currentLists, createdList]);
     setModalMode(null);
+  } catch (error) {
+    setError("Failed to create shopping list.");
   }
+}
 
   function handleOpenRenameModal(list) {
     setSelectedList(list);
     setModalMode("rename");
   }
 
-  function handleRenameList(name) {
+  async function handleRenameList(name) {
+  try {
+    setError("");
+
+    const updatedList = await updateShoppingList(selectedList.id, { name });
+
     setShoppingLists((currentLists) =>
       currentLists.map((list) =>
-        list.id === selectedList.id ? { ...list, name } : list
+        list.id === selectedList.id ? updatedList : list
       )
     );
 
     setSelectedList(null);
     setModalMode(null);
+  } catch (error) {
+    setError("Failed to rename shopping list.");
   }
+}
 
-  function handleDeleteList(listId) {
-    const confirmed = window.confirm("Do you really want to delete this list?");
+  async function handleDeleteList(listId) {
+  const confirmed = window.confirm("Do you really want to delete this list?");
 
-    if (!confirmed) return;
+  if (!confirmed) return;
+
+  try {
+    setError("");
+
+    await deleteShoppingList(listId);
 
     setShoppingLists((currentLists) =>
       currentLists.filter((list) => list.id !== listId)
     );
+  } catch (error) {
+    setError("Failed to delete shopping list.");
   }
+}
 
-  function handleArchiveList(listId) {
+  async function handleArchiveList(listId) {
+  try {
+    setError("");
+
+    const updatedList = await updateShoppingList(listId, { archived: true });
+
     setShoppingLists((currentLists) =>
-      currentLists.map((list) =>
-        list.id === listId ? { ...list, archived: true } : list
-      )
+      currentLists.map((list) => (list.id === listId ? updatedList : list))
     );
+  } catch (error) {
+    setError("Failed to archive shopping list.");
   }
+}
 
   return (
     <main className="page">
+    {isLoading && <p>Loading shopping lists...</p>}
+
+    {error && <p className="error-message">{error}</p>}
+
       <header className="page-header">
         <div>
           <h1>Shopping Lists</h1>
@@ -119,25 +144,27 @@ export default function ShoppingListsPage() {
         </div>
       </header>
 
-      <section className="cards-grid">
-        {visibleLists.map((list) => {
-          const isOwner = list.ownerId === currentUserId;
+      {!isLoading && (
+  <section className="cards-grid">
+    {visibleLists.map((list) => {
+      const isOwner = list.ownerId === currentUserId;
 
-          return (
-            <ShoppingListCard
-              key={list.id}
-              list={list}
-              isOwner={isOwner}
-              onOpen={() => navigate(`/lists/${list.id}`)}
-              onRename={() => handleOpenRenameModal(list)}
-              onDelete={() => handleDeleteList(list.id)}
-              onArchive={() => handleArchiveList(list.id)}
-            />
-          );
-        })}
-      </section>
+      return (
+        <ShoppingListCard
+          key={list.id}
+          list={list}
+          isOwner={isOwner}
+          onOpen={() => navigate(`/lists/${list.id}`)}
+          onRename={() => handleOpenRenameModal(list)}
+          onDelete={() => handleDeleteList(list.id)}
+          onArchive={() => handleArchiveList(list.id)}
+        />
+      );
+    })}
+  </section>
+)}
 
-      {visibleLists.length === 0 && <p>No shopping lists to display.</p>}
+      {!isLoading && visibleLists.length === 0 && <p>No shopping lists to display.</p>}
 
       {modalMode === "create" && (
         <ShoppingListFormModal
